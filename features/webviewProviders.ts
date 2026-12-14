@@ -19,6 +19,20 @@ marked.use({
     }
 });
 
+export function resolveIssueLabelIds(
+    labelNames: string[],
+    labels: Array<{ id: number; name: string }>
+): number[] {
+    const labelsByName = new Map(labels.map(label => [label.name.toLowerCase(), label.id]));
+    return labelNames.map(name => {
+        const labelId = labelsByName.get(name.toLowerCase());
+        if (labelId === undefined) {
+            throw new Error(`Label "${name}" was not found in this repository.`);
+        }
+        return labelId;
+    });
+}
+
 export async function embedGiteaImages(auth: GiteaAuth, html: string): Promise<string> {
     if (!auth.instanceUrl || !auth.authToken) return html;
 
@@ -1445,11 +1459,15 @@ function dlg(title, msg, cb) {
     async createIssue(data: any): Promise<void> {
         try {
             const [owner, repo] = data.repository.split('/');
+            const labelNames = data.labels ? data.labels.split(',').map((l: string) => l.trim()).filter(Boolean) : [];
+            const availableLabels = labelNames.length > 0
+                ? await this.auth.makeRequest(`/api/v1/repos/${owner}/${repo}/labels`) as Array<{ id: number; name: string }>
+                : [];
 
             const requestBody: any = {
                 title: data.title,
                 body: data.body || '',
-                labels: data.labels ? data.labels.split(',').map((l: string) => l.trim()).filter(Boolean) : []
+                labels: resolveIssueLabelIds(labelNames, availableLabels)
             };
 
             if (data.branch) {
