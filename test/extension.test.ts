@@ -1,5 +1,6 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
+import { getRepositoryCreationEndpoint, getRepositoryOwnerOptions } from '../features/commands/repos';
 
 suite('Extension Tests', () => {
     test('Extension is Present', function () {
@@ -51,5 +52,33 @@ suite('Extension Tests', () => {
             const commands = await vscode.commands.getCommands();
             assert.ok(commands.includes(cmd), `Command ${cmd} is not registered`);
         }
+    });
+});
+
+suite('Repository creation owners', () => {
+    test('includes the personal account alongside organisations', () => {
+        const owners = getRepositoryOwnerOptions(
+            { login: 'alice' },
+            [{ username: 'team', full_name: 'Team Org' }]
+        );
+
+        assert.deepStrictEqual(owners.map(({ label, detail, isOrganization }) => ({
+            label,
+            detail,
+            isOrganization
+        })), [
+            { label: 'alice', detail: 'Personal account', isOrganization: false },
+            { label: 'Team Org', detail: 'team', isOrganization: true }
+        ]);
+    });
+
+    test('uses the authenticated-user endpoint for personal repositories and the organisation endpoint for organisations', () => {
+        const [user, organization] = getRepositoryOwnerOptions(
+            { login: 'alice' },
+            [{ username: 'team', full_name: 'Team Org' }]
+        );
+
+        assert.strictEqual(getRepositoryCreationEndpoint(user), '/api/v1/user/repos');
+        assert.strictEqual(getRepositoryCreationEndpoint(organization), '/api/v1/orgs/team/repos');
     });
 });

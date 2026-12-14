@@ -5,6 +5,39 @@ import * as os from 'os';
 import type { CommandDeps } from '../types';
 import GiteaAuth from '../auth';
 
+export interface RepositoryOwnerOption {
+    label: string;
+    detail: string;
+    username: string;
+    isOrganization: boolean;
+}
+
+export function getRepositoryOwnerOptions(
+    user: { login: string },
+    organizations: { username: string; full_name?: string }[]
+): RepositoryOwnerOption[] {
+    return [
+        {
+            label: user.login,
+            detail: 'Personal account',
+            username: user.login,
+            isOrganization: false
+        },
+        ...organizations.map(org => ({
+            label: org.full_name || org.username,
+            detail: org.username,
+            username: org.username,
+            isOrganization: true
+        }))
+    ];
+}
+
+export function getRepositoryCreationEndpoint(owner: RepositoryOwnerOption): string {
+    return owner.isOrganization
+        ? `/api/v1/orgs/${encodeURIComponent(owner.username)}/repos`
+        : '/api/v1/user/repos';
+}
+
 export function registerCommands(context: vscode.ExtensionContext, auth: GiteaAuth, deps: CommandDeps): void {
     const { repositoryProvider } = deps;
 
@@ -68,25 +101,16 @@ export function registerCommands(context: vscode.ExtensionContext, auth: GiteaAu
         }
 
         try {
-            const orgs = await auth.makeRequest('/api/v1/user/orgs');
-            let selectedOrg = null;
+            const [user, orgs] = await Promise.all([
+                auth.makeRequest('/api/v1/user'),
+                auth.makeRequest('/api/v1/user/orgs')
+            ]);
+            const owners = getRepositoryOwnerOptions(user, orgs || []);
+            const selectedOwner = await vscode.window.showQuickPick(owners, {
+                placeHolder: 'Select owner for new repository'
+            });
 
-            if (orgs && orgs.length > 1) {
-                const orgOptions: { label: string; detail: string; value: any }[] = orgs.map(org => ({
-                    label: org.full_name || org.username,
-                    detail: org.username,
-                    value: org
-                }));
-
-                const selected = await vscode.window.showQuickPick(orgOptions, {
-                    placeHolder: 'Select organization for new repository'
-                });
-
-                if (!selected) return;
-                selectedOrg = selected.value;
-            } else if (orgs && orgs.length === 1) {
-                selectedOrg = orgs[0];
-            }
+            if (!selectedOwner) return;
 
             const repoName = await vscode.window.showInputBox({
                 prompt: 'Repository name',
@@ -105,11 +129,7 @@ export function registerCommands(context: vscode.ExtensionContext, auth: GiteaAu
                 placeHolder: 'Enter description...'
             });
 
-            const endpoint = selectedOrg
-                ? `/api/v1/orgs/${selectedOrg.username}/repos`
-                : '/api/v1/user/repos';
-
-            await auth.makeRequest(endpoint, {
+            await auth.makeRequest(getRepositoryCreationEndpoint(selectedOwner), {
                 method: 'POST',
                 body: {
                     name: repoName,
