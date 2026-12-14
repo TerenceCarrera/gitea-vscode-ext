@@ -1,6 +1,7 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 import { getRepositoryCreationEndpoint, getRepositoryOwnerOptions } from '../features/commands/repos';
+import { resolveIssueLabelIds } from '../features/webviewProviders';
 
 suite('Extension Tests', () => {
     test('Extension is Present', function () {
@@ -80,5 +81,24 @@ suite('Repository creation owners', () => {
 
         assert.strictEqual(getRepositoryCreationEndpoint(user), '/api/v1/user/repos');
         assert.strictEqual(getRepositoryCreationEndpoint(organization), '/api/v1/orgs/team/repos');
+    });
+});
+
+suite('Issue label resolution', () => {
+    test('converts label names to repository label IDs case-insensitively', () => {
+        assert.deepStrictEqual(
+            resolveIssueLabelIds(
+                ['requirement', 'Bug'],
+                [{ id: 12, name: 'Requirement' }, { id: 34, name: 'bug' }]
+            ),
+            [12, 34]
+        );
+    });
+
+    test('rejects labels that do not exist in the repository', () => {
+        assert.throws(
+            () => resolveIssueLabelIds(['missing'], [{ id: 12, name: 'requirement' }]),
+            /Label "missing" was not found in this repository/
+        );
     });
 });
